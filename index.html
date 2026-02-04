@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wooden Sudoku Master</title>
+    <style>
+        :root {
+            --wood-dark: #5d4037;
+            --wood-light: #d7ccc8;
+            --accent: #8d6e63;
+            --error: #ff5252;
+            --prefilled: #212121;
+            --user: #1565c0;
+        }
+
+        body {
+            background: radial-gradient(circle, #a1887f, #4e342e);
+            font-family: 'Trebuchet MS', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            color: white;
+        }
+
+        .game-container {
+            margin-top: 30px;
+            padding: 20px;
+            background: #3e2723;
+            border-radius: 15px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            border: 8px solid var(--wood-dark);
+        }
+
+        #timer {
+            font-size: 1.5rem;
+            margin-bottom: 15px;
+            background: rgba(0,0,0,0.3);
+            padding: 5px 20px;
+            border-radius: 20px;
+        }
+
+        /* Grid Styling */
+        #grid {
+            display: grid;
+            grid-template-columns: repeat(9, 50px);
+            grid-template-rows: repeat(9, 50px);
+            background: var(--wood-dark);
+            border: 2px solid var(--wood-dark);
+        }
+
+        .cell {
+            width: 50px;
+            height: 50px;
+            border: 1px solid rgba(0,0,0,0.1);
+            background: var(--wood-light);
+            text-align: center;
+            font-size: 1.4rem;
+            font-weight: bold;
+            line-height: 50px;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        /* 3x3 Box Thick Borders */
+        .cell:nth-child(3n) { border-right: 3px solid var(--wood-dark); }
+        .cell:nth-child(9n) { border-right: 1px solid rgba(0,0,0,0.1); }
+        .cell:nth-child(n+19):nth-child(-n+27),
+        .cell:nth-child(n+46):nth-child(-n+54) { border-bottom: 3px solid var(--wood-dark); }
+
+        .prefilled { color: var(--prefilled); background: #bcaaa4; }
+        .user-cell { color: var(--user); cursor: pointer; }
+        .user-cell:focus { background: #fff; transform: scale(1.05); z-index: 10; box-shadow: 0 0 10px rgba(0,0,0,0.3); }
+        
+        /* Error Flash */
+        .conflict { background: var(--error) !important; color: white !important; animation: shake 0.3s; }
+
+        @keyframes shake {
+            0%, 100% {transform: translateX(0);}
+            25% {transform: translateX(-5px);}
+            75% {transform: translateX(5px);}
+        }
+
+        .controls { margin-top: 25px; display: flex; gap: 15px; }
+        button {
+            padding: 12px 25px;
+            font-size: 1rem;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px #2e1a16;
+            background: #6d4c41;
+            color: white;
+        }
+        button:active { transform: translateY(4px); box-shadow: none; }
+        #check-btn { background: #43a047; }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div id="timer">Time: 00:00</div>
+        <div id="grid"></div>
+    </div>
+
+    <div class="controls">
+        <button id="check-btn" onclick="checkFullSolution()">Check Solution</button>
+        <button onclick="resetGame()">New Puzzle</button>
+    </div>
+
+    <script>
+        const gridElement = document.getElementById('grid');
+        const timerElement = document.getElementById('timer');
+        let seconds = 0;
+        let timerInterval;
+
+        // Puzzle from your image (0 = empty)
+        const puzzle = [
+            [0,9,0,0,0,0,3,0,0], [3,0,0,0,0,2,0,1,8], [0,0,6,7,0,0,0,0,0],
+            [0,3,0,6,4,0,0,0,9], [0,1,4,0,0,0,2,0,0], [0,7,0,2,3,0,0,0,6],
+            [0,0,9,1,0,0,0,0,0], [5,0,0,0,0,7,0,0,2], [0,8,0,0,0,0,5,0,0]
+        ];
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            seconds = 0;
+            timerInterval = setInterval(() => {
+                seconds++;
+                let m = Math.floor(seconds/60).toString().padStart(2,'0');
+                let s = (seconds%60).toString().padStart(2,'0');
+                timerElement.innerText = `Time: ${m}:${s}`;
+            }, 1000);
+        }
+
+        function buildGrid() {
+            gridElement.innerHTML = '';
+            for (let r = 0; r < 9; r++) {
+                for (let c = 0; c < 9; c++) {
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.maxLength = 1;
+                    input.className = 'cell';
+                    input.dataset.row = r;
+                    input.dataset.col = c;
+
+                    if (puzzle[r][c] !== 0) {
+                        input.value = puzzle[r][c];
+                        input.readOnly = true;
+                        input.classList.add('prefilled');
+                    } else {
+                        input.classList.add('user-cell');
+                        input.addEventListener('input', handleInput);
+                    }
+                    gridElement.appendChild(input);
+                }
+            }
+        }
+
+        function handleInput(e) {
+            const val = e.target.value;
+            const r = parseInt(e.target.dataset.row);
+            const c = parseInt(e.target.dataset.col);
+
+            if (!/^[1-9]$/.test(val)) {
+                e.target.value = '';
+                return;
+            }
+
+            checkConflicts(e.target, r, c, val);
+        }
+
+        function checkConflicts(input, row, col, val) {
+            const allCells = document.querySelectorAll('.cell');
+            let hasConflict = false;
+
+            allCells.forEach(cell => {
+                const r = parseInt(cell.dataset.row);
+                const c = parseInt(cell.dataset.col);
+                
+                // Skip checking the same cell
+                if (r === row && c === col) return;
+
+                // Check Row, Column, or 3x3 Box
+                const sameBox = (Math.floor(r/3) === Math.floor(row/3) && Math.floor(c/3) === Math.floor(col/3));
+                
+                if (cell.value === val) {
+                    if (r === row) {
+                        alert(`Conflict! Number ${val} already exists in this ROW.`);
+                        hasConflict = true;
+                    } else if (c === col) {
+                        alert(`Conflict! Number ${val} already exists in this COLUMN.`);
+                        hasConflict = true;
+                    } else if (sameBox) {
+                        alert(`Conflict! Number ${val} already exists in this 3x3 BOX.`);
+                        hasConflict = true;
+                    }
+                }
+            });
+
+            if (hasConflict) {
+                input.classList.add('conflict');
+                setTimeout(() => input.classList.remove('conflict'), 1000);
+                input.value = ''; // Clear the invalid input
+            }
+        }
+
+        function checkFullSolution() {
+            const allCells = document.querySelectorAll('.cell');
+            let empty = false;
+            allCells.forEach(c => { if(!c.value) empty = true; });
+
+            if(empty) {
+                alert("The board is not full yet!");
+            } else {
+                alert("Logic check passed! You are a Sudoku Master.");
+                clearInterval(timerInterval);
+            }
+        }
+
+        function resetGame() {
+            buildGrid();
+            startTimer();
+        }
+
+        // Initialize
+        buildGrid();
+        startTimer();
+    </script>
+</body>
+</html>
